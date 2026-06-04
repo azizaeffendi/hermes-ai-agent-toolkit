@@ -1,0 +1,264 @@
+# Hermes Configuration — Annotated Production Template
+# Author: azizaeffendi
+# Copy this file to ~/.hermes/config.yaml and edit for your environment.
+#
+# Every setting includes a comment explaining what it does and why
+# the default is what it is.
+
+# ── Model ─────────────────────────────────────────────────────────────────────
+
+# default model for all interactive sessions and tasks
+# options: haiku | sonnet | opus | gpt-4o | gpt-4o-mini | gemini-pro | gemini-flash
+# default: sonnet — balanced cost/capability for most tasks
+model: sonnet
+
+# Model overrides by task category.
+# Use cheaper/faster models for classification and summarization;
+# reserve expensive models for complex reasoning only.
+# Default: all categories use the top-level `model` setting.
+model_overrides:
+  classify:        haiku     # "route this request to the right skill" — trivial task
+  summarize:       haiku     # "compress this context" — does not need deep reasoning
+  format_output:   haiku     # "convert this JSON to markdown" — mechanical task
+  code_review:     sonnet    # needs judgment but not extreme depth
+  security_audit:  opus      # high stakes; worth the extra cost
+
+# ── API Keys ──────────────────────────────────────────────────────────────────
+# Prefer environment variables over config file for secrets.
+# Set ANTHROPIC_API_KEY, OPENAI_API_KEY in your shell or .env file.
+# If you must set them here, ensure this file has permissions 600.
+api_keys:
+  anthropic: ""    # overrides ANTHROPIC_API_KEY env var if set (not recommended)
+  openai: ""       # overrides OPENAI_API_KEY env var if set (not recommended)
+
+# ── Memory ────────────────────────────────────────────────────────────────────
+memory:
+  # Working context: the live conversation window.
+  context:
+    # Fraction of the context window at which compression is triggered.
+    # 0.75 = compress when 75% full, leaving 25% headroom for the response.
+    # Lower (0.6): compress more aggressively — cheaper but loses more detail.
+    # Higher (0.85): keep more context — more expensive, better recall.
+    # Default: 0.75
+    compaction_threshold: 0.75
+
+    # Model used to write the compaction summary.
+    # Always use a fast model here — the compaction summary is short.
+    # Default: haiku
+    compaction_model: haiku
+
+    # How many recent turns to always preserve verbatim (never compress).
+    # The last N turns are exempt from compaction.
+    # Default: 10
+    preserve_last_n_turns: 10
+
+  # Session memory: facts stored during the current session.
+  session:
+    # Enable session memory. Disabling saves disk space on ephemeral systems.
+    # Default: true
+    enabled: true
+
+    # How many days before session memories are automatically expired.
+    # 7 days is sufficient for most workflows; increase for ongoing projects.
+    # Default: 7
+    ttl_days: 7
+
+    # Maximum number of session memory entries. Older entries are evicted
+    # when this limit is reached.
+    # Default: 500
+    max_entries: 500
+
+    # Whether to automatically inject relevant session memories at the
+    # start of each new turn. Disable for performance benchmarking only.
+    # Default: true
+    auto_inject: true
+
+  # Long-term memory: persistent facts that survive across sessions.
+  long_term:
+    # Enable long-term memory. The primary reason to disable is resource
+    # constraints on minimal hardware.
+    # Default: true
+    enabled: true
+
+    # Path to the SQLite database file.
+    # Default: ~/.hermes/hermes.db
+    db_path: ~/.hermes/hermes.db
+
+    # Memories with an importance score below this threshold are
+    # automatically deleted during pruning cycles.
+    # Default: 0.15
+    prune_score_threshold: 0.15
+
+    # Automatically delete memories that have not been accessed or
+    # updated in this many days.
+    # Default: 90 (3 months)
+    prune_older_than_days: 90
+
+    # Automatically search long-term memory at the start of each session
+    # and inject the most relevant entries.
+    # Default: true
+    auto_recall: true
+
+    # Number of long-term memory entries to inject per session.
+    # More entries = better recall but more context budget used.
+    # Default: 10
+    recall_top_k: 10
+
+  # Honcho cloud user model (optional).
+  # Leave enabled: false unless you have a Honcho account.
+  honcho:
+    enabled: false
+    app_id: ""              # your Honcho app ID from https://app.honcho.dev
+    api_key: ""             # set via HONCHO_API_KEY env var instead
+    sync_interval_seconds: 300  # sync to Honcho every 5 minutes
+
+# ── Compression ───────────────────────────────────────────────────────────────
+compression:
+  # Enable context compression.
+  # Default: true — required for long-running sessions.
+  enabled: true
+
+  # Compression strategy.
+  # sliding_window: keep last N turns verbatim, compress older content
+  # importance_weighted: keep turns by importance score
+  # Default: sliding_window
+  strategy: sliding_window
+
+  sliding_window:
+    # Compression triggers at this fraction of the context window.
+    # Must match memory.context.compaction_threshold.
+    # Default: 0.75
+    trigger_at_fraction: 0.75
+
+    # Number of recent turns to preserve verbatim.
+    # Default: 10
+    keep_last_n_turns: 10
+
+    # Model used to write the sliding window summary.
+    # Default: haiku
+    summary_model: haiku
+
+    # Maximum tokens for the compressed summary.
+    # A larger budget preserves more detail but uses more context.
+    # Default: 1000
+    summary_max_tokens: 1000
+
+  importance_weighted:
+    # Keep turns whose importance score exceeds this threshold.
+    # Default: 0.6
+    importance_threshold: 0.6
+
+    # Always keep turns that contain tool results, regardless of score.
+    # Default: true
+    always_keep_tool_results: true
+
+# ── Terminal Backend ───────────────────────────────────────────────────────────
+terminal:
+  # Where shell commands are executed.
+  # local: runs on the host machine (default for personal use)
+  # docker: runs inside a container (safer for automation)
+  # ssh: runs on a remote server
+  # modal: runs serverlessly on Modal.com
+  # Default: local
+  backend: local
+
+  # Docker backend settings (only used if backend: docker)
+  docker:
+    # Image to use for command execution.
+    # Default: hermes-sandbox:latest (minimal Ubuntu + common tools)
+    image: hermes-sandbox:latest
+
+    # Memory limit for the sandbox container.
+    # Default: 512m
+    memory_limit: 512m
+
+    # CPU limit (fraction of a CPU core).
+    # Default: 1.0
+    cpu_limit: 1.0
+
+    # Whether to remove the container after each command.
+    # Default: true (ephemeral — no state leaks between commands)
+    remove_after: true
+
+  # SSH backend settings (only used if backend: ssh)
+  ssh:
+    host: ""                  # remote server hostname or IP
+    port: 22                  # SSH port
+    user: deploy              # SSH user (should be non-root)
+    key: ~/.ssh/id_ed25519   # path to private key
+    known_hosts: ~/.ssh/known_hosts
+
+# ── Skills ────────────────────────────────────────────────────────────────────
+skills:
+  # Paths to search for skill files.
+  # Default: includes bundled skills and ~/.hermes/toolkits/
+  paths:
+    - ~/.hermes/skills/
+    - ~/.hermes/toolkits/
+
+  # Number of top-scoring skills to load for each session.
+  # More = better coverage but more context budget used.
+  # Default: 5
+  top_k: 5
+
+  # Minimum relevance score for a skill to be loaded.
+  # Default: 0.3
+  min_relevance: 0.3
+
+# ── Logging ───────────────────────────────────────────────────────────────────
+logging:
+  # Log level for the Hermes application.
+  # options: DEBUG | INFO | WARNING | ERROR
+  # Default: INFO
+  level: INFO
+
+  # Path to the log file. If empty, logs go to stdout only.
+  # Default: "" (stdout only)
+  file: ~/.hermes/hermes.log
+
+  # Maximum log file size before rotation.
+  # Default: 10MB
+  max_size_mb: 10
+
+  # Number of rotated log files to keep.
+  # Default: 5
+  max_backups: 5
+
+# ── API Server (for hermes serve) ─────────────────────────────────────────────
+server:
+  # Host to bind the API server to.
+  # 0.0.0.0 = all interfaces (required for Docker)
+  # 127.0.0.1 = localhost only (safer for VPS behind nginx)
+  # Default: 127.0.0.1
+  host: 127.0.0.1
+
+  # Port for the API server.
+  # Default: 7860
+  port: 7860
+
+  # Enable CORS (required if a frontend on a different origin calls the API).
+  # Default: false
+  cors_enabled: false
+
+  # Allowed origins for CORS (only used if cors_enabled: true).
+  # Default: []
+  cors_origins:
+    - "https://hermes.example.com"
+
+  # Request timeout in seconds.
+  # Default: 300 (5 minutes — allows long-running agent tasks)
+  request_timeout: 300
+
+# ── Cost Tracking ─────────────────────────────────────────────────────────────
+cost:
+  # Enable per-session cost tracking.
+  # Default: true
+  enabled: true
+
+  # Alert when a single session exceeds this dollar amount.
+  # Default: 1.00
+  alert_threshold_usd: 1.00
+
+  # Alert when monthly spend exceeds this amount.
+  # Default: 20.00
+  monthly_budget_usd: 20.00
